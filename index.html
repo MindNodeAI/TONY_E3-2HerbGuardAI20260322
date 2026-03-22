@@ -1,0 +1,1268 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HerbGuard AI｜中藥行數位內容法規審核與生成平台</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Font Awesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Google Fonts: Noto Sans TC -->
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@300;400;500;700;900&display=swap" rel="stylesheet">
+    <!-- Marked.js for Markdown parsing in chat -->
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    
+    <!-- PDF.js for parsing PDF files -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.4.120/pdf.min.js"></script>
+    <!-- Mammoth.js for parsing DOCX files -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.5.1/mammoth.browser.min.js"></script>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"Noto Sans TC"', 'sans-serif'],
+                    },
+                    colors: {
+                        primary: '#2F5A4E', // 墨綠色（中藥/草本感）
+                        secondary: '#D4C3A3', // 溫潤的紙草色
+                        accent: '#E67E22',
+                    }
+                }
+            }
+        }
+        // Initialize PDF.js worker
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.4.120/pdf.worker.min.js';
+    </script>
+    <style>
+        body { background-color: #F9F9F6; }
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+        .tab-active {
+            border-bottom: 3px solid #2F5A4E;
+            color: #2F5A4E;
+            font-weight: bold;
+            background-color: rgba(47, 90, 78, 0.1);
+        }
+        /* Loading Spinner */
+        .loader {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #2F5A4E;
+            border-radius: 50%;
+            width: 30px;
+            height: 30px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #f1f1f1; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
+        /* Chat Markdown Styles */
+        .prose p { margin-bottom: 0.5em; }
+        .prose ul { list-style-type: disc; padding-left: 1.5em; margin-bottom: 0.5em; }
+        .prose strong { color: #2F5A4E; }
+    </style>
+</head>
+<body class="text-gray-800 flex flex-col min-h-screen">
+
+    <!-- Top Navigation / API Key Setup -->
+    <header class="bg-primary text-white shadow-md sticky top-0 z-50">
+        <div class="container mx-auto px-4 py-3 flex flex-wrap justify-between items-center">
+            <div class="flex items-center space-x-3 mb-2 sm:mb-0">
+                <img src="https://i.postimg.cc/fT2sQW09/1.png" alt="HerbGuard AI Logo" class="h-10 bg-white rounded p-1">
+                <div>
+                    <h1 class="text-xl font-bold tracking-wider">HerbGuard AI</h1>
+                    <p class="text-xs text-secondary">中藥行數位內容法規審核平台</p>
+                </div>
+            </div>
+            
+            <!-- API Key Management -->
+            <div class="flex items-center space-x-2 bg-white/10 p-2 rounded-lg backdrop-blur-sm relative group">
+                <i class="fa-solid fa-key text-secondary"></i>
+                <input type="password" id="apiKeyInput" placeholder="請輸入 Google Gemini API Key" 
+                       class="bg-transparent border-b border-white/30 text-white placeholder-white/50 focus:outline-none focus:border-secondary w-48 sm:w-64 text-sm px-1">
+                <button id="saveKeyBtn" class="bg-secondary text-primary px-3 py-1 rounded text-sm hover:bg-white transition-colors font-medium">
+                    儲存
+                </button>
+                <a href="https://aistudio.google.com/app/apikey" target="_blank" class="text-xs text-white/70 hover:text-white underline ml-2" title="沒有 API Key 嗎？點擊前往 Google AI Studio 申請">
+                    取得 API Key
+                </a>
+                <!-- Tooltip for Auto-save -->
+                <div class="absolute -bottom-8 left-1/2 transform -translate-x-1/2 bg-gray-800 text-white text-xs px-2 py-1 rounded opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap">
+                    金鑰已啟用本地端自動記憶保護
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-grow container mx-auto px-4 py-8 flex flex-col md:flex-row gap-6">
+        
+        <!-- Sidebar Navigation -->
+        <aside class="w-full md:w-64 flex-shrink-0">
+            <div class="glass-panel rounded-xl shadow-sm p-4 sticky top-24">
+                <nav class="space-y-2">
+                    <button onclick="switchTab('audit')" id="nav-audit" class="w-full flex items-center space-x-3 p-3 rounded-lg text-left text-primary font-medium transition-colors tab-active">
+                        <i class="fa-solid fa-shield-halved w-5 text-center"></i>
+                        <span>AI 法規審核與生成</span>
+                    </button>
+                    <button onclick="switchTab('history')" id="nav-history" class="w-full flex items-center space-x-3 p-3 rounded-lg text-left text-gray-600 hover:bg-gray-100 transition-colors">
+                        <i class="fa-solid fa-clock-rotate-left w-5 text-center"></i>
+                        <span>歷史檢測紀錄 <span class="text-[10px] bg-secondary text-primary font-bold px-1 rounded ml-1">儲存</span></span>
+                    </button>
+                    <button onclick="switchTab('chat')" id="nav-chat" class="w-full flex items-center space-x-3 p-3 rounded-lg text-left text-gray-600 hover:bg-gray-100 transition-colors">
+                        <i class="fa-solid fa-comments w-5 text-center"></i>
+                        <span>TONY 顧問 AI 助手</span>
+                    </button>
+                    <button onclick="switchTab('advisor')" id="nav-advisor" class="w-full flex items-center space-x-3 p-3 rounded-lg text-left text-gray-600 hover:bg-gray-100 transition-colors">
+                        <i class="fa-solid fa-user-tie w-5 text-center"></i>
+                        <span>顧問介紹 (TONY 老師)</span>
+                    </button>
+                    <button onclick="switchTab('knowledge')" id="nav-knowledge" class="w-full flex items-center space-x-3 p-3 rounded-lg text-left text-gray-600 hover:bg-gray-100 transition-colors">
+                        <i class="fa-solid fa-book-open w-5 text-center"></i>
+                        <span>法規行銷知識庫</span>
+                    </button>
+                </nav>
+            </div>
+        </aside>
+
+        <!-- Content Area -->
+        <section class="flex-grow max-w-5xl">
+            
+            <!-- View 1: Audit Tool -->
+            <div id="view-audit" class="space-y-6 block">
+                
+                <!-- Input Section -->
+                <div class="glass-panel rounded-xl shadow-sm p-6">
+                    <h2 class="text-2xl font-bold text-primary mb-1"><i class="fa-solid fa-wand-magic-sparkles mr-2"></i>內容法規風險檢測</h2>
+                    <p class="text-gray-500 text-sm mb-6">貼上您的文案或上傳圖片/文件，AI 將為您揪出踩線風險，並提供安全改寫建議。</p>
+                    
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">應用情境 (必選)</label>
+                            <select id="scenarioSelect" class="w-full border border-gray-300 rounded-lg p-2.5 focus:ring-2 focus:ring-primary focus:border-primary outline-none">
+                                <option value="社群貼文 (FB/IG)">社群貼文 (FB/IG/LINE)</option>
+                                <option value="廣告文案">數位廣告文案</option>
+                                <option value="商品頁文案 (電商)">商品頁文案 (電商)</option>
+                                <option value="產品包裝標示">產品包裝標示</option>
+                                <option value="團購頁 / 直播銷售稿">團購頁 / 直播銷售稿</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">產品屬性 (有助於更精準判斷)</label>
+                            <select id="productTypeSelect" class="w-full border border-gray-300 rounded-lg p-2.5 focus:ring-2 focus:ring-primary focus:border-primary outline-none">
+                                <option value="一般食品/中藥材">一般食品 / 中藥材</option>
+                                <option value="健康食品 (有小綠人標章)">健康食品 (有小綠人標章)</option>
+                                <option value="化妝品/保養品">化妝品 / 保養品</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="mb-4">
+                        <label class="block text-sm font-medium text-gray-700 mb-1">審核內容 (文字 / 圖片 / PDF / Word)</label>
+                        <div class="border-2 border-dashed border-gray-300 rounded-lg p-4 text-center hover:bg-gray-50 transition-colors mb-3 cursor-pointer relative" onclick="document.getElementById('fileInput').click()">
+                            <input type="file" id="fileInput" class="hidden" accept="image/*, .txt, .pdf, .docx, application/msword, application/vnd.openxmlformats-officedocument.wordprocessingml.document, application/pdf">
+                            
+                            <!-- Parsing Overlay -->
+                            <div id="fileParsingOverlay" class="absolute inset-0 bg-white/80 backdrop-blur-sm hidden flex-col items-center justify-center rounded-lg z-10">
+                                <div class="loader mb-2 w-6 h-6 border-2"></div>
+                                <span class="text-sm font-bold text-primary">正在解析檔案內容...</span>
+                            </div>
+
+                            <i class="fa-solid fa-file-arrow-up text-3xl text-gray-400 mb-2"></i>
+                            <p class="text-sm text-gray-600 font-medium">點擊上傳圖檔或文書檔案</p>
+                            <p class="text-xs text-gray-400 mt-1" id="fileStatus">支援 JPG, PNG, PDF, DOCX, TXT</p>
+                            <img id="imagePreview" class="mt-3 mx-auto max-h-48 rounded hidden shadow-sm" alt="Preview">
+                        </div>
+                        <textarea id="contentInput" rows="6" class="w-full border border-gray-300 rounded-lg p-3 focus:ring-2 focus:ring-primary focus:border-primary outline-none resize-y" placeholder="請在此貼上您的文案，或上傳檔案後系統會自動擷取文字..."></textarea>
+                    </div>
+
+                    <div class="flex justify-between items-center mt-2">
+                        <p class="text-xs text-red-500 hidden" id="errorMsg"><i class="fa-solid fa-circle-exclamation mr-1"></i> 請確認 API Key 已設定且內容不為空。</p>
+                        
+                        <div class="flex space-x-3 ml-auto">
+                            <button id="clearBtn" class="bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold py-3 px-6 rounded-lg shadow-sm transition-all flex items-center border border-gray-200">
+                                <i class="fa-solid fa-trash-can mr-2"></i> 一鍵清除
+                            </button>
+                            <button id="analyzeBtn" class="bg-accent hover:bg-orange-600 text-white font-bold py-3 px-8 rounded-lg shadow-md transition-all flex items-center">
+                                <i class="fa-solid fa-magnifying-glass mr-2"></i> 開始 AI 審核
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Loading State (Audit) -->
+                <div id="loadingState" class="hidden glass-panel rounded-xl shadow-sm p-12 flex flex-col items-center justify-center text-primary">
+                    <div class="loader mb-4"></div>
+                    <h3 class="text-lg font-bold mb-2">AI 顧問 (Gemini 2.5 Pro) 正在深度審閱中...</h3>
+                    <p class="text-sm text-gray-500">正在比對《藥事法》、《食安法》與主管機關裁罰案例</p>
+                </div>
+
+                <!-- Results Section -->
+                <div id="resultsSection" class="hidden space-y-6">
+                    <!-- Dashboard Cards -->
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                        <div class="glass-panel p-5 rounded-xl border-l-4" id="riskCard">
+                            <p class="text-sm text-gray-500 mb-1">整體法規風險等級</p>
+                            <div class="flex items-center">
+                                <span id="riskIcon" class="text-3xl mr-3"></span>
+                                <span id="riskLevelText" class="text-2xl font-bold"></span>
+                            </div>
+                        </div>
+                        <div class="glass-panel p-5 rounded-xl border-l-4 border-gray-400">
+                            <p class="text-sm text-gray-500 mb-1">偵測違規點數量</p>
+                            <div class="text-2xl font-bold text-gray-800"><span id="issueCount">0</span> <span class="text-sm font-normal text-gray-500">處</span></div>
+                        </div>
+                        <div class="glass-panel p-5 rounded-xl border-l-4 border-primary">
+                            <p class="text-sm text-gray-500 mb-1">主要涉違法規</p>
+                            <div class="text-lg font-bold text-gray-800 truncate" id="mainLaw">無</div>
+                        </div>
+                    </div>
+
+                    <!-- Issues Detail -->
+                    <div class="glass-panel rounded-xl shadow-sm p-6">
+                        <h3 class="text-lg font-bold text-gray-800 border-b pb-3 mb-4"><i class="fa-solid fa-triangle-exclamation text-red-500 mr-2"></i>違規疑慮與修正建議</h3>
+                        <div id="issuesList" class="space-y-4"></div>
+                    </div>
+
+                    <!-- Safe Output -->
+                    <div class="glass-panel rounded-xl shadow-sm p-6 border-2 border-primary/20 bg-primary/5 relative">
+                        <div class="flex justify-between items-center border-b border-primary/20 pb-3 mb-4">
+                            <h3 class="text-lg font-bold text-primary"><i class="fa-solid fa-check-double mr-2"></i>安全版基礎文案 (核心合規骨幹)</h3>
+                            <button onclick="copySafeText()" class="text-sm bg-white border border-primary text-primary hover:bg-primary hover:text-white py-1 px-3 rounded transition-colors">
+                                <i class="fa-regular fa-copy mr-1"></i> 複製基礎文案
+                            </button>
+                        </div>
+                        <textarea id="safeVersionText" rows="5" class="w-full bg-white border border-gray-200 rounded-lg p-3 text-gray-700 outline-none resize-y" readonly></textarea>
+                        
+                        <!-- 跨媒材生成入口 -->
+                        <div class="mt-6 border-t border-dashed border-gray-300 pt-4 flex flex-col md:flex-row justify-between items-center gap-4">
+                            <div>
+                                <h4 class="font-bold text-gray-800"><i class="fa-solid fa-rocket text-accent mr-1"></i> 顧問級進階：生成跨通路雙語提示詞</h4>
+                                <p class="text-xs text-gray-500">將合規文案轉化為 FB/IG/LINE、廣告文案、包裝設計，及國外頂尖 AI (Sora/Midjourney) 專用英文咒語。</p>
+                            </div>
+                            <button id="generatePromptsBtn" class="bg-primary hover:bg-emerald-800 text-white font-bold py-2 px-6 rounded-lg shadow transition-all flex items-center whitespace-nowrap">
+                                <i class="fa-solid fa-bolt mr-2"></i> 產出專業多媒體提示詞
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Loading State (Prompts) -->
+                    <div id="loadingPrompts" class="hidden glass-panel rounded-xl shadow-sm p-8 text-center text-primary">
+                        <div class="loader mx-auto mb-3"></div>
+                        <p class="font-bold">Gemini 2.5 Pro 正在為您構築專業的雙語 Prompt 架構...</p>
+                    </div>
+
+                    <!-- Multi-modal Prompts Output -->
+                    <div id="promptsSection" class="hidden glass-panel rounded-xl shadow-sm overflow-hidden border border-gray-200">
+                        <div class="bg-gray-800 text-white p-4 flex items-center justify-between">
+                            <h3 class="font-bold text-lg"><i class="fa-solid fa-terminal mr-2"></i>行銷落地：跨通路與 AI 內容生成提示詞庫 (雙語)</h3>
+                        </div>
+                        <div class="p-6 space-y-6" id="promptsContainer">
+                            <!-- JS Will inject the bilingual prompts here -->
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- View: History Database -->
+            <div id="view-history" class="hidden space-y-6">
+                <div class="glass-panel rounded-xl shadow-sm p-6">
+                    <div class="flex justify-between items-center border-b pb-4 mb-4">
+                        <div>
+                            <h2 class="text-2xl font-bold text-primary"><i class="fa-solid fa-clock-rotate-left mr-2"></i>歷史檢測紀錄</h2>
+                            <p class="text-sm text-gray-500 mt-1">本地端自動記憶您的檢測案例，方便隨時調閱與複習。</p>
+                        </div>
+                        <button onclick="clearHistory()" class="text-sm bg-red-50 text-red-500 hover:bg-red-100 py-2 px-4 rounded transition-colors border border-red-200 flex items-center">
+                            <i class="fa-solid fa-trash-can mr-2"></i> 清空紀錄
+                        </button>
+                    </div>
+                    
+                    <div id="historyListContainer" class="grid grid-cols-1 gap-4">
+                        <!-- History Items Injected Here -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- View 2: Chat Assistant -->
+            <div id="view-chat" class="hidden h-[75vh] min-h-[500px] flex flex-col glass-panel rounded-xl overflow-hidden shadow-lg border border-gray-200">
+                <!-- Chat Header -->
+                <div class="bg-gradient-to-r from-primary to-emerald-800 text-white p-4 flex items-center shadow-md z-10">
+                    <img src="https://i.postimg.cc/Gh8Zt7SX/S_56844323.jpg" alt="TONY 顧問" class="w-12 h-12 rounded-full border-2 border-white shadow mr-4 object-cover">
+                    <div>
+                        <h2 class="text-lg font-bold">TONY 顧問 AI 助手</h2>
+                        <p class="text-xs text-white/80">法規查詢・行銷策略・隨時為您解答</p>
+                    </div>
+                    <div class="ml-auto flex space-x-2 text-white/80">
+                        <i class="fa-solid fa-circle text-[10px] text-green-400 mt-1"></i>
+                        <span class="text-sm">上線中</span>
+                    </div>
+                </div>
+
+                <!-- Chat History -->
+                <div id="chatHistory" class="flex-grow overflow-y-auto p-6 space-y-6 bg-[#F9F9F6]">
+                    <div class="flex items-start max-w-[85%]">
+                        <img src="https://i.postimg.cc/Gh8Zt7SX/S_56844323.jpg" alt="AI" class="w-8 h-8 rounded-full mr-3 shadow object-cover">
+                        <div class="bg-white p-4 rounded-2xl rounded-tl-none shadow-sm border border-gray-100 text-gray-800 text-sm leading-relaxed">
+                            您好！我是 TONY 老師的 AI 分身。在數位行銷科技與法規這條路上，我擁有與 TONY 老師相同的知識框架（涵蓋藥事法、食安法以及 5 大合法行銷策略）。<br><br>
+                            請問您今天遇到什麼中藥行銷的難題？或是想查詢特定的法規限制？我隨時為您解答！
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Chat Input Area -->
+                <div class="p-4 bg-white border-t border-gray-200">
+                    <form id="chatForm" class="flex items-end space-x-3">
+                        <textarea id="chatInput" rows="2" class="flex-grow bg-gray-50 border border-gray-300 rounded-xl p-3 focus:ring-2 focus:ring-primary focus:border-primary outline-none resize-none text-sm" placeholder="請問...（例如：『中藥行可以在FB貼文寫幫助睡眠嗎？』）"></textarea>
+                        <button type="submit" id="chatSubmitBtn" class="bg-accent hover:bg-orange-600 text-white w-12 h-12 rounded-full shadow-md transition-colors flex items-center justify-center flex-shrink-0 disabled:opacity-50">
+                            <i class="fa-solid fa-paper-plane"></i>
+                        </button>
+                    </form>
+                </div>
+            </div>
+
+            <!-- View 3: Advisor Bio -->
+            <div id="view-advisor" class="hidden">
+                <div class="glass-panel rounded-xl shadow-sm overflow-hidden">
+                    <div class="bg-primary h-32 relative">
+                        <div class="absolute inset-0 opacity-20" style="background-image: radial-gradient(circle at 2px 2px, white 1px, transparent 0); background-size: 20px 20px;"></div>
+                    </div>
+                    <div class="px-6 sm:px-10 pb-10 relative">
+                        <img src="https://i.postimg.cc/Gh8Zt7SX/S_56844323.jpg" alt="TONY 顧問" class="w-32 h-32 rounded-full border-4 border-white shadow-lg -mt-16 mb-4 object-cover">
+                        <h2 class="text-3xl font-bold text-gray-900 mb-1">TONY 楊文澤 老師</h2>
+                        <p class="text-accent font-medium mb-6">資深數位行銷科技顧問 | 生成式 AI 創作者 | 創業導師</p>
+                        <div class="prose max-w-none text-gray-600">
+                            <p class="mb-6 leading-relaxed">
+                                致力於將深厚的品牌行銷經驗與最新的生成式 AI 科技結合，協助企業與創業者突破困境，創新發展。擁有超過 14 年上市公司企業發言人及全球品牌行銷總監經驗，現專注於 AI 工具應用、數位行銷策略與商業模式創新。
+                            </p>
+                            <!-- 經歷區塊 -->
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
+                                <div>
+                                    <h3 class="flex items-center text-lg font-bold text-primary border-b pb-2 mb-3"><i class="fa-solid fa-briefcase mr-2"></i> 現職 Current</h3>
+                                    <ul class="space-y-2 list-none mb-6">
+                                        <li class="flex items-start"><i class="fa-solid fa-caret-right text-accent mt-1 mr-2"></i> 龍華科大 數位行銷講師</li>
+                                        <li class="flex items-start"><i class="fa-solid fa-caret-right text-accent mt-1 mr-2"></i> 智策慧 品牌行銷科技顧問</li>
+                                    </ul>
+                                    <h3 class="flex items-center text-lg font-bold text-primary border-b pb-2 mb-3"><i class="fa-solid fa-graduation-cap mr-2"></i> 學歷 Education</h3>
+                                    <ul class="space-y-2 list-none">
+                                        <li class="flex items-start"><i class="fa-solid fa-caret-right text-accent mt-1 mr-2"></i> 台大 EMBA 商學組</li>
+                                        <li class="flex items-start"><i class="fa-solid fa-caret-right text-accent mt-1 mr-2"></i> 美國 Arizona State University 互動多媒體設計</li>
+                                        <li class="flex items-start"><i class="fa-solid fa-caret-right text-accent mt-1 mr-2"></i> 北科大 工業設計</li>
+                                    </ul>
+                                </div>
+                                <div>
+                                    <h3 class="flex items-center text-lg font-bold text-primary border-b pb-2 mb-3"><i class="fa-solid fa-star mr-2"></i> 經歷 Experience</h3>
+                                    <ul class="space-y-2 list-none mb-6">
+                                        <li class="flex items-start"><i class="fa-solid fa-caret-right text-accent mt-1 mr-2"></i> <span class="font-bold text-gray-800">2026「輔導中藥商產業精進管理計畫」專家委員</span> <span class="text-[10px] bg-red-500 text-white px-1 rounded ml-1">New</span></li>
+                                        <li class="flex items-start"><i class="fa-solid fa-caret-right text-accent mt-1 mr-2"></i> 脈動心聯股份有限公司 創辦人暨執行長</li>
+                                        <li class="flex items-start"><i class="fa-solid fa-caret-right text-accent mt-1 mr-2"></i> 宏碁集團建碁 AOPEN 整合營銷處處長 / 全球品牌行銷總監 / 企業發言人</li>
+                                        <li class="flex items-start"><i class="fa-solid fa-caret-right text-accent mt-1 mr-2"></i> 台灣數位看板多媒體聯盟 (DSMA) 副會長</li>
+                                    </ul>
+                                    <h3 class="flex items-center text-lg font-bold text-primary border-b pb-2 mb-3"><i class="fa-solid fa-chalkboard-user mr-2"></i> 專家授課經歷</h3>
+                                    <ul class="space-y-2 list-none text-sm">
+                                        <li class="flex items-start"><i class="fa-solid fa-caret-right text-accent mt-1 mr-2"></i> <span class="font-bold text-gray-800">iPAS AI應用規劃師初級鑑定考試 輔導教師</span> <span class="text-[10px] bg-red-500 text-white px-1 rounded ml-1">New</span></li>
+                                        <li class="flex items-start"><i class="fa-solid fa-caret-right text-accent mt-1 mr-2"></i> CPC 生產力中心 經營管理顧問師班 / 中小企業成長創價能量 講師</li>
+                                        <li class="flex items-start"><i class="fa-solid fa-caret-right text-accent mt-1 mr-2"></i> 台大 EMBA / 長榮 EMBA / 北科大 / 政大 / 世新 業師</li>
+                                        <li class="flex items-start"><i class="fa-solid fa-caret-right text-accent mt-1 mr-2"></i> 2021 MarTech 行銷科技行銷長認證班 講師</li>
+                                        <li class="flex items-start"><i class="fa-solid fa-caret-right text-accent mt-1 mr-2"></i> 2021/2024/2025 T大使與產業尖兵 講師</li>
+                                        <li class="flex items-start"><i class="fa-solid fa-caret-right text-accent mt-1 mr-2"></i> 2025 新光人壽 AI 工具應用 企業內訓講師</li>
+                                    </ul>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- View 4: Knowledge Base (Restored Full Version with A.P.P.) -->
+            <div id="view-knowledge" class="hidden space-y-8">
+                <!-- 知識庫 Header -->
+                <div class="glass-panel rounded-xl shadow-sm p-6 relative overflow-hidden bg-gradient-to-r from-primary to-emerald-800 text-white">
+                    <div class="relative z-10">
+                        <h2 class="text-2xl md:text-3xl font-bold mb-2"><i class="fa-solid fa-book-journal-whills mr-2"></i>TONY 顧問專欄：中藥產業合規行銷教戰指南</h2>
+                        <p class="text-white/80 font-medium text-lg">中藥行的行銷法規，本質不是「不能做」，而是語言轉換能力的問題。</p>
+                    </div>
+                    <i class="fa-solid fa-scale-balanced absolute -right-4 -bottom-4 text-9xl text-white opacity-10"></i>
+                </div>
+                
+                <!-- 顧問級觀點 -->
+                <div class="glass-panel rounded-xl shadow-sm p-6 border-l-4 border-accent">
+                    <h3 class="text-xl font-bold text-gray-800 mb-3 flex items-center"><i class="fa-solid fa-lightbulb text-accent mr-2"></i> 一句話破局觀念</h3>
+                    <p class="text-gray-700 text-lg">中藥行的問題不是不會行銷，而是用錯語言。<br>
+                    當您把<span class="font-bold text-red-500 mx-1">「療效語言」</span>轉成<span class="font-bold text-green-600 mx-1">「生活語言」</span>，行銷就會開始動起來！</p>
+                </div>
+
+                <!-- TONY 顧問獨創：合法行銷 A.P.P. 心法 (Master Framework) -->
+                <div class="glass-panel rounded-xl shadow-lg p-8 border-t-8 border-primary relative overflow-hidden">
+                    <!-- Background Watermark -->
+                    <div class="absolute right-0 top-0 text-[180px] font-black text-gray-50 opacity-50 select-none pointer-events-none leading-none -mt-4">A.P.P.</div>
+                    
+                    <div class="relative z-10">
+                        <div class="text-center mb-10">
+                            <span class="bg-accent text-white px-4 py-1 rounded-full text-sm font-bold tracking-widest mb-3 inline-block shadow">TONY 顧問獨家方法論</span>
+                            <h2 class="text-3xl font-black text-gray-900 mb-4">「合法行銷 A.P.P.」心法</h2>
+                            <p class="text-gray-600 max-w-2xl mx-auto text-lg">將行銷流程拆解為三個標準化步驟，徹底解決企業「不敢行銷」的痛點，建立可長可久的品牌影響力。</p>
+                        </div>
+
+                        <div class="space-y-12">
+                            <!-- A - Aware -->
+                            <div class="relative">
+                                <div class="absolute top-0 left-6 bottom-0 w-0.5 bg-red-200"></div>
+                                <div class="flex flex-col md:flex-row gap-6 relative">
+                                    <div class="md:w-1/3 flex-shrink-0">
+                                        <div class="flex items-center">
+                                            <div class="w-12 h-12 rounded-full bg-red-500 text-white flex items-center justify-center font-black text-2xl shadow-md z-10 border-4 border-white">A</div>
+                                            <h3 class="text-2xl font-bold text-red-600 ml-4">Aware<br><span class="text-lg text-gray-700">知法識規</span></h3>
+                                        </div>
+                                        <p class="mt-4 text-gray-600 font-medium ml-2">先建立防火牆<br>在行銷之前，心中要有兩條不可跨越的紅線。</p>
+                                    </div>
+                                    <div class="md:w-2/3 bg-white p-6 rounded-xl shadow-sm border border-red-100">
+                                        <h4 class="font-bold text-gray-800 mb-3 border-b border-gray-100 pb-2"><i class="fa-solid fa-gavel text-red-500 mr-2"></i>認識兩大法規紅線</h4>
+                                        <ul class="space-y-3 mb-6">
+                                            <li class="flex items-start">
+                                                <i class="fa-solid fa-circle-xmark text-red-400 mt-1 mr-2"></i>
+                                                <p class="text-sm text-gray-700"><strong>《藥事法》第69條：</strong>非藥商不得為藥物廣告。中藥材屬於「藥物」，行銷內容<span class="text-red-500 font-bold">絕對不能涉及「療效」</span>。</p>
+                                            </li>
+                                            <li class="flex items-start">
+                                                <i class="fa-solid fa-circle-xmark text-red-400 mt-1 mr-2"></i>
+                                                <p class="text-sm text-gray-700"><strong>《食品安全衛生管理法》第28條：</strong>食品廣告不得有「不實、誇張、易生誤解」或「醫療效能」宣稱。賣藥膳包、漢方茶飲等「食品」皆受此規範。</p>
+                                            </li>
+                                        </ul>
+                                        
+                                        <h4 class="font-bold text-gray-800 mb-3 border-b border-gray-100 pb-2"><i class="fa-solid fa-skull-crossbones text-red-500 mr-2"></i>記住三大禁區 (絕對不能提)</h4>
+                                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                            <div class="bg-red-50 p-3 rounded border border-red-100">
+                                                <p class="text-xs font-bold text-red-700 mb-1">生理功能改變</p>
+                                                <p class="text-xs text-gray-600">增強抵抗力、改善體質、排毒、活血...</p>
+                                            </div>
+                                            <div class="bg-red-50 p-3 rounded border border-red-100">
+                                                <p class="text-xs font-bold text-red-700 mb-1">特定疾病名稱</p>
+                                                <p class="text-xs text-gray-600">治療感冒、預防高血壓、改善失眠、緩解經痛...</p>
+                                            </div>
+                                            <div class="bg-red-50 p-3 rounded border border-red-100">
+                                                <p class="text-xs font-bold text-red-700 mb-1">誇大不實詞句</p>
+                                                <p class="text-xs text-gray-600">立即見效、根治、無副作用、XX第一品牌...</p>
+                                            </div>
+                                        </div>
+                                        <div class="mt-4 bg-gray-800 text-white p-3 rounded text-sm font-medium text-center">
+                                            簡單來說：只要內容讓人覺得「吃了這個可以改變身體的某個狀況或治療某個病」，就非常危險！
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- P - Pivot -->
+                            <div class="relative">
+                                <div class="absolute top-0 left-6 bottom-0 w-0.5 bg-green-200"></div>
+                                <div class="flex flex-col md:flex-row gap-6 relative">
+                                    <div class="md:w-1/3 flex-shrink-0">
+                                        <div class="flex items-center">
+                                            <div class="w-12 h-12 rounded-full bg-emerald-500 text-white flex items-center justify-center font-black text-2xl shadow-md z-10 border-4 border-white">P</div>
+                                            <h3 class="text-2xl font-bold text-emerald-600 ml-4">Pivot<br><span class="text-lg text-gray-700">轉念變現</span></h3>
+                                        </div>
+                                        <p class="mt-4 text-gray-600 font-medium ml-2">把限制變成特色<br>法規限制了不能說什麼，但也給了創新的機會。這就是「合法行銷 5 大策略」。</p>
+                                    </div>
+                                    <div class="md:w-2/3 bg-white p-6 rounded-xl shadow-sm border border-green-100">
+                                        
+                                        <div class="space-y-5">
+                                            <!-- Strategy 1 -->
+                                            <div>
+                                                <h4 class="font-bold text-lg text-gray-800 mb-2"><span class="bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded text-sm mr-2">策略 1</span>不講療效，改講生活</h4>
+                                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                                    <div class="bg-red-50 p-3 rounded border border-red-100">
+                                                        <div class="text-xs font-bold text-red-600 mb-1"><i class="fa-solid fa-xmark mr-1"></i> NG (違規：療效)</div>
+                                                        <p class="text-sm text-gray-700">「喝了我們的安神茶，保證改善您的失眠問題。」</p>
+                                                    </div>
+                                                    <div class="bg-green-50 p-3 rounded border border-green-100">
+                                                        <div class="text-xs font-bold text-green-600 mb-1"><i class="fa-solid fa-check mr-1"></i> OK (情境營造)</div>
+                                                        <p class="text-sm text-gray-700">「在睡前半小時，泡一杯溫潤的安神茶，搭配輕音樂，享受專屬靜心時刻。」</p>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            
+                                            <!-- Strategy 2 -->
+                                            <div>
+                                                <h4 class="font-bold text-lg text-gray-800 mb-2"><span class="bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded text-sm mr-2">策略 2</span>不講治療，改講調理</h4>
+                                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                                    <div class="bg-red-50 p-3 rounded border border-red-100">
+                                                        <div class="text-xs font-bold text-red-600 mb-1"><i class="fa-solid fa-xmark mr-1"></i> NG (違規：治療)</div>
+                                                        <p class="text-sm text-gray-700">「本品可治療女性經期不順。」</p>
+                                                    </div>
+                                                    <div class="bg-green-50 p-3 rounded border border-green-100">
+                                                        <div class="text-xs font-bold text-green-600 mb-1"><i class="fa-solid fa-check mr-1"></i> OK (溫情關懷)</div>
+                                                        <p class="text-sm text-gray-700">「專為女性設計的每月好朋友，在特別的日子裡，給自己多一點溫暖呵護。」</p>
+                                                    </div>
+                                                </div>
+                                            </div>
+
+                                            <!-- Strategy 3 -->
+                                            <div>
+                                                <h4 class="font-bold text-lg text-gray-800 mb-2"><span class="bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded text-sm mr-2">策略 3</span>不講結果，改講體驗</h4>
+                                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                                    <div class="bg-red-50 p-3 rounded border border-red-100">
+                                                        <div class="text-xs font-bold text-red-600 mb-1"><i class="fa-solid fa-xmark mr-1"></i> NG (違規：誇大)</div>
+                                                        <p class="text-sm text-gray-700">「飲用後精神百倍，工作效率提升！」</p>
+                                                    </div>
+                                                    <div class="bg-green-50 p-3 rounded border border-green-100">
+                                                        <div class="text-xs font-bold text-green-600 mb-1"><i class="fa-solid fa-check mr-1"></i> OK (五感描述)</div>
+                                                        <p class="text-sm text-gray-700">「入口甘醇，尾韻帶有淡淡紅棗香，一杯元氣茶，為忙碌午後注入溫柔力量。」</p>
+                                                    </div>
+                                                </div>
+                                            </div>
+
+                                            <!-- Strategy 4 & 5 -->
+                                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+                                                <div class="bg-gray-50 p-4 rounded-lg border border-gray-100">
+                                                    <h4 class="font-bold text-gray-800 mb-1"><span class="text-emerald-600 mr-1">策略 4</span>善用節氣，連結文化</h4>
+                                                    <p class="text-xs text-gray-600 leading-relaxed">將產品與二十四節氣結合。例如「立秋」時節推薦潤肺食材：「秋意漸濃，天氣乾燥，來一碗溫潤的百合銀耳湯，從內而外感受滋潤。」這是文化傳承，不是宣稱療效。</p>
+                                                </div>
+                                                <div class="bg-gray-50 p-4 rounded-lg border border-gray-100">
+                                                    <h4 class="font-bold text-gray-800 mb-1"><span class="text-emerald-600 mr-1">策略 5</span>訴求族群，引發共鳴</h4>
+                                                    <p class="text-xs text-gray-600 leading-relaxed">針對特定需求場景溝通。對「辦公室族群」：「長時間盯著電腦，下午來杯明亮漢方茶，讓視野更開闊，思緒更清晰。」這是描述生活狀態，而非治療疲勞。</p>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- P - Publish -->
+                            <div class="relative">
+                                <div class="flex flex-col md:flex-row gap-6 relative">
+                                    <div class="md:w-1/3 flex-shrink-0">
+                                        <div class="flex items-center">
+                                            <div class="w-12 h-12 rounded-full bg-blue-500 text-white flex items-center justify-center font-black text-2xl shadow-md z-10 border-4 border-white">P</div>
+                                            <h3 class="text-2xl font-bold text-blue-600 ml-4">Publish<br><span class="text-lg text-gray-700">發布前檢核</span></h3>
+                                        </div>
+                                        <p class="mt-4 text-gray-600 font-medium ml-2">最終安全檢查<br>在您按下「發布」按鈕前，請用清單做最後的雙重掃描確認。</p>
+                                    </div>
+                                    <div class="md:w-2/3 bg-white p-6 rounded-xl shadow-sm border border-blue-100">
+                                        <h4 class="font-bold text-gray-800 mb-4 border-b border-gray-100 pb-2"><i class="fa-solid fa-list-check text-blue-500 mr-2"></i>發布前 5 大安全檢核清單</h4>
+                                        <ul class="space-y-4">
+                                            <li class="flex items-start bg-blue-50/50 p-3 rounded border border-blue-50 hover:bg-blue-50 transition-colors">
+                                                <i class="fa-regular fa-square-check text-blue-500 mt-1 mr-3 text-lg"></i>
+                                                <div>
+                                                    <p class="font-bold text-gray-800">療效檢查</p>
+                                                    <p class="text-sm text-gray-600">我的文案裡，有沒有提到任何疾病名稱或症狀？ (e.g., 感冒、過敏、止痛)</p>
+                                                </div>
+                                            </li>
+                                            <li class="flex items-start bg-blue-50/50 p-3 rounded border border-blue-50 hover:bg-blue-50 transition-colors">
+                                                <i class="fa-regular fa-square-check text-blue-500 mt-1 mr-3 text-lg"></i>
+                                                <div>
+                                                    <p class="font-bold text-gray-800">功能檢查</p>
+                                                    <p class="text-sm text-gray-600">我的文案裡，有沒有暗示可以改變身體的某個功能？ (e.g., 增強免疫力、促進新陳代謝)</p>
+                                                </div>
+                                            </li>
+                                            <li class="flex items-start bg-blue-50/50 p-3 rounded border border-blue-50 hover:bg-blue-50 transition-colors">
+                                                <i class="fa-regular fa-square-check text-blue-500 mt-1 mr-3 text-lg"></i>
+                                                <div>
+                                                    <p class="font-bold text-gray-800">誇大檢查</p>
+                                                    <p class="text-sm text-gray-600">我的文案裡，有沒有使用「最」、「第一」、「保證」、「100%」等極端詞彙？</p>
+                                                </div>
+                                            </li>
+                                            <li class="flex items-start bg-blue-50/50 p-3 rounded border border-blue-50 hover:bg-blue-50 transition-colors">
+                                                <i class="fa-regular fa-square-check text-blue-500 mt-1 mr-3 text-lg"></i>
+                                                <div>
+                                                    <p class="font-bold text-gray-800">角色轉換</p>
+                                                    <p class="text-sm text-gray-600">如果我是一個衛生局的稽查員，我會怎麼解讀這段文字？會不會產生誤會？</p>
+                                                </div>
+                                            </li>
+                                            <li class="flex items-start bg-blue-50/50 p-3 rounded border border-blue-50 hover:bg-blue-50 transition-colors">
+                                                <i class="fa-regular fa-square-check text-blue-500 mt-1 mr-3 text-lg"></i>
+                                                <div>
+                                                    <p class="font-bold text-gray-800">情境代入</p>
+                                                    <p class="text-sm text-gray-600">我的文案是更偏向「生活風格的分享」還是「藥品功效的說明」？ (目標應是前者)</p>
+                                                </div>
+                                            </li>
+                                        </ul>
+                                        <div class="mt-5 text-right">
+                                            <button onclick="switchTab('audit')" class="bg-primary hover:bg-emerald-800 text-white text-sm font-bold py-2 px-6 rounded shadow transition-all">
+                                                <i class="fa-solid fa-robot mr-2"></i> 讓 AI 幫我執行檢核
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- 其他法規知識 (4大法規雷區 & 隱形雷區保留區塊) -->
+                <!-- 4 大法規地雷 (簡化版作為輔助參考) -->
+                <div class="glass-panel rounded-xl shadow-sm p-6 opacity-90">
+                    <h3 class="text-xl font-bold text-gray-800 mb-4 border-b pb-2"><i class="fa-solid fa-book text-gray-500 mr-2"></i>延伸閱讀：四大法規重點摘要</h3>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <div class="bg-gray-50 border border-gray-200 rounded-lg p-4">
+                            <h4 class="font-bold text-gray-700 text-lg mb-1">《藥事法》</h4>
+                            <p class="text-xs text-gray-500">非藥商不得為藥物廣告。中藥材屬「藥物」，絕對不能宣稱療效或使用醫療語言。</p>
+                        </div>
+                        <div class="bg-gray-50 border border-gray-200 rounded-lg p-4">
+                            <h4 class="font-bold text-gray-700 text-lg mb-1">《食安法》</h4>
+                            <p class="text-xs text-gray-500">適用漢方茶、藥膳包。廣告不得有「不實、誇張、易生誤解」或「醫療效能」宣稱。標示需完整。</p>
+                        </div>
+                        <div class="bg-gray-50 border border-gray-200 rounded-lg p-4">
+                            <h4 class="font-bold text-gray-700 text-lg mb-1">《健康食品管理法》</h4>
+                            <p class="text-xs text-gray-500">只有取得「小綠人標章」認證的產品才能宣稱特定功能(如調節血脂)。未認證產品不可碰功能宣稱。</p>
+                        </div>
+                        <div class="bg-gray-50 border border-gray-200 rounded-lg p-4">
+                            <h4 class="font-bold text-gray-700 text-lg mb-1">《公平交易法》</h4>
+                            <p class="text-xs text-gray-500">適用所有行銷管道。絕對禁止誇大、不實、保證效果(如：一喝見效、100%有效)。</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 隱形雷區 -->
+                <div class="glass-panel rounded-xl shadow-sm p-6">
+                    <h3 class="text-xl font-bold text-gray-800 mb-4 border-b pb-2"><i class="fa-solid fa-eye-slash text-gray-500 mr-2"></i>數位行銷的「隱形雷區」</h3>
+                    <ul class="space-y-4">
+                        <li class="flex items-start">
+                            <div class="bg-primary/10 p-2 rounded text-primary mr-3 mt-1"><i class="fa-brands fa-facebook-f w-4 text-center"></i></div>
+                            <div><p class="font-bold text-gray-800">社群貼文也是「廣告」</p><p class="text-sm text-gray-600">FB、IG、LINE 全部都算廣告，受法規約束。</p></div>
+                        </li>
+                        <li class="flex items-start">
+                            <div class="bg-primary/10 p-2 rounded text-primary mr-3 mt-1"><i class="fa-solid fa-users w-4 text-center"></i></div>
+                            <div><p class="font-bold text-gray-800">KOL / 團購主 = 共同責任</p><p class="text-sm text-gray-600">團購主亂講療效，店家也會被連帶裁罰！</p></div>
+                        </li>
+                        <li class="flex items-start">
+                            <div class="bg-primary/10 p-2 rounded text-primary mr-3 mt-1"><i class="fa-solid fa-magnifying-glass w-4 text-center"></i></div>
+                            <div><p class="font-bold text-gray-800">官網知識文章 (SEO) 也算廣告</p><p class="text-sm text-gray-600">只要內文帶有「導購連結」，就會被認定為廣告。</p></div>
+                        </li>
+                    </ul>
+                </div>
+
+            </div>
+
+        </section>
+    </main>
+
+    <!-- Footer -->
+    <footer class="bg-gray-100 py-6 border-t border-gray-200 mt-auto">
+        <div class="container mx-auto px-4 text-center">
+            <p class="text-sm text-gray-500 font-medium tracking-wide">
+                © 2026 TONY STUDIO. 本教材由 TONY STUDIO 楊文澤顧問設計. All Rights Reserved.
+            </p>
+        </div>
+    </footer>
+
+    <!-- JavaScript Application Logic -->
+    <script>
+        // State management
+        let config = { apiKey: localStorage.getItem('herbguard_api_key') || '' };
+        let imageBase64Data = null;
+        let imageMimeType = null;
+        let chatHistoryData = [];
+        let savedAuditHistory = JSON.parse(localStorage.getItem('herbguard_history')) || [];
+
+        // DOM Elements
+        const apiKeyInput = document.getElementById('apiKeyInput');
+        const saveKeyBtn = document.getElementById('saveKeyBtn');
+        const analyzeBtn = document.getElementById('analyzeBtn');
+        const clearBtn = document.getElementById('clearBtn');
+        const generatePromptsBtn = document.getElementById('generatePromptsBtn');
+        const contentInput = document.getElementById('contentInput');
+        const fileParsingOverlay = document.getElementById('fileParsingOverlay');
+        
+        // Initialize UI
+        if (config.apiKey) apiKeyInput.value = config.apiKey;
+        renderHistoryList(); // Render history on load
+
+        // --- API Key Management (Auto Save & Manual Save) ---
+        // Auto save on input change
+        apiKeyInput.addEventListener('input', (e) => {
+            const key = e.target.value.trim();
+            if (key) {
+                localStorage.setItem('herbguard_api_key', key);
+                config.apiKey = key;
+            }
+        });
+
+        // Manual save button animation
+        saveKeyBtn.addEventListener('click', () => {
+            const key = apiKeyInput.value.trim();
+            if (key) {
+                localStorage.setItem('herbguard_api_key', key);
+                config.apiKey = key;
+                saveKeyBtn.textContent = '已儲存';
+                saveKeyBtn.classList.replace('bg-secondary', 'bg-green-500');
+                saveKeyBtn.classList.replace('text-primary', 'text-white');
+                setTimeout(() => {
+                    saveKeyBtn.textContent = '儲存';
+                    saveKeyBtn.classList.replace('bg-green-500', 'bg-secondary');
+                    saveKeyBtn.classList.replace('text-white', 'text-primary');
+                }, 2000);
+            }
+        });
+
+        // --- Tab Switching ---
+        window.switchTab = function(tabId) {
+            ['audit', 'chat', 'advisor', 'knowledge', 'history'].forEach(id => {
+                document.getElementById(`view-${id}`).classList.add('hidden');
+                const navEl = document.getElementById(`nav-${id}`);
+                navEl.classList.remove('tab-active', 'bg-primary/10', 'text-primary');
+                navEl.classList.add('text-gray-600');
+                
+                // Keep the icon color inside history tab badge correct
+                if(id === 'history') navEl.querySelector('span span').classList.replace('bg-primary', 'bg-secondary');
+            });
+            document.getElementById(`view-${tabId}`).classList.remove('hidden');
+            const activeNav = document.getElementById(`nav-${tabId}`);
+            activeNav.classList.remove('text-gray-600');
+            activeNav.classList.add('tab-active', 'bg-primary/10', 'text-primary');
+            
+            // Scroll to top
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        // --- File Upload & Parsing Logic ---
+        document.getElementById('fileInput').addEventListener('change', async (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            
+            document.getElementById('fileStatus').textContent = `已選擇檔案: ${file.name}`;
+            fileParsingOverlay.classList.remove('hidden'); // Show parsing loader
+            fileParsingOverlay.classList.add('flex');
+
+            try {
+                if (file.type.startsWith('image/')) {
+                    // Handle Image
+                    const reader = new FileReader();
+                    reader.onload = (event) => {
+                        document.getElementById('imagePreview').src = event.target.result;
+                        document.getElementById('imagePreview').classList.remove('hidden');
+                        imageBase64Data = event.target.result.split(',')[1];
+                        imageMimeType = file.type;
+                        if(!contentInput.value) contentInput.placeholder = "已上傳圖檔，AI 將進行視覺法規判定...";
+                        hideParsingOverlay();
+                    };
+                    reader.readAsDataURL(file);
+                } 
+                else if (file.type === 'application/pdf') {
+                    // Handle PDF via PDF.js
+                    const arrayBuffer = await file.arrayBuffer();
+                    const pdf = await pdfjsLib.getDocument({data: arrayBuffer}).promise;
+                    let fullText = '';
+                    for (let i = 1; i <= pdf.numPages; i++) {
+                        const page = await pdf.getPage(i);
+                        const textContent = await page.getTextContent();
+                        fullText += textContent.items.map(item => item.str).join(' ') + '\n\n';
+                    }
+                    contentInput.value = fullText;
+                    resetImageState();
+                    hideParsingOverlay();
+                }
+                else if (file.name.endsWith('.docx') || file.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
+                    // Handle DOCX via Mammoth.js
+                    const arrayBuffer = await file.arrayBuffer();
+                    const result = await mammoth.extractRawText({arrayBuffer: arrayBuffer});
+                    contentInput.value = result.value;
+                    resetImageState();
+                    hideParsingOverlay();
+                }
+                else if (file.type === 'text/plain') {
+                    // Handle TXT
+                    const reader = new FileReader();
+                    reader.onload = (event) => {
+                        contentInput.value = event.target.result;
+                        resetImageState();
+                        hideParsingOverlay();
+                    };
+                    reader.readAsText(file);
+                }
+                else {
+                    alert('不支援的檔案格式。請上傳 JPG, PNG, PDF, DOCX 或 TXT。(.doc 舊版 Word 不支援)');
+                    hideParsingOverlay();
+                }
+            } catch (error) {
+                console.error("File parsing error:", error);
+                alert("檔案解析失敗，請確認檔案未損毀或加密。");
+                hideParsingOverlay();
+            }
+        });
+
+        function hideParsingOverlay() {
+            fileParsingOverlay.classList.add('hidden');
+            fileParsingOverlay.classList.remove('flex');
+            document.getElementById('fileInput').value = ''; // Reset input to allow re-upload
+        }
+
+        function resetImageState() {
+            imageBase64Data = null;
+            document.getElementById('imagePreview').classList.add('hidden');
+            document.getElementById('imagePreview').src = "";
+        }
+
+        // --- Clear/Reset Form Logic ---
+        clearBtn.addEventListener('click', () => {
+            // Clear inputs
+            contentInput.value = '';
+            contentInput.placeholder = '請在此貼上您的文案，或上傳檔案後系統會自動擷取文字...';
+            document.getElementById('fileStatus').textContent = '支援 JPG, PNG, PDF, DOCX, TXT';
+            resetImageState();
+            
+            // Hide result sections
+            document.getElementById('resultsSection').classList.add('hidden');
+            document.getElementById('promptsSection').classList.add('hidden');
+            document.getElementById('errorMsg').classList.add('hidden');
+            
+            // Scroll back to top smoothly
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        });
+
+        // --- Copy Text Helpers ---
+        window.copySafeText = function() {
+            const el = document.getElementById('safeVersionText');
+            if (el) {
+                const tempTextArea = document.createElement("textarea");
+                tempTextArea.value = el.value;
+                document.body.appendChild(tempTextArea);
+                tempTextArea.select();
+                try {
+                    document.execCommand('copy');
+                    alert('基礎文案已複製！');
+                } catch (err) {
+                    console.error('複製失敗:', err);
+                    alert('複製失敗，請手動複製。');
+                }
+                document.body.removeChild(tempTextArea);
+            }
+        }
+        
+        window.copyElementText = function(elementId) {
+            const el = document.getElementById(elementId);
+            if(el) {
+                const tempTextArea = document.createElement("textarea");
+                tempTextArea.value = el.innerText;
+                document.body.appendChild(tempTextArea);
+                tempTextArea.select();
+                try {
+                    document.execCommand('copy');
+                    alert('提示詞已複製！可以前往 AI 工具貼上了！');
+                } catch (err) {
+                    console.error('複製失敗:', err);
+                    alert('複製失敗，請手動複製。');
+                }
+                document.body.removeChild(tempTextArea);
+            }
+        };
+
+        function showError(msg) {
+            const errorMsg = document.getElementById('errorMsg');
+            errorMsg.innerHTML = `<i class="fa-solid fa-circle-exclamation mr-1"></i> ${msg}`;
+            errorMsg.classList.remove('hidden');
+        }
+
+        // --- Core 1: Audit AI (Gemini 2.5 Pro) ---
+        analyzeBtn.addEventListener('click', async () => {
+            if (!config.apiKey) return showError("請先輸入 API Key！");
+            if (!contentInput.value.trim() && !imageBase64Data) return showError("請輸入文案或上傳檔案！");
+            
+            document.getElementById('errorMsg').classList.add('hidden');
+            document.getElementById('loadingState').classList.remove('hidden');
+            document.getElementById('resultsSection').classList.add('hidden');
+            document.getElementById('promptsSection').classList.add('hidden');
+            analyzeBtn.disabled = true;
+
+            const systemPrompt = `你是一位受聘於台灣中藥行與保健食品業的資深「法規審核與數位行銷顧問」。
+請依據台灣《藥事法》、《食品安全衛生管理法》、《健康食品管理法》與《公平交易法》進行嚴格的風險評估。
+你必須明確指出違規內容具體違反了上述哪一部法規的「哪一個條文」(例如：《藥事法》第69條、《食安法》第28條)。
+輸出純 JSON 格式，不要包含任何 markdown code block 標記:
+{"riskLevel": "高/中/低風險", "mainLaw": "法規名稱", "issueCount": 數字, "issues": [{"original":"原文","reason":"具體違規原因","lawArticle":"違反法規與條號(例如:《藥事法》第69條)","suggestion":"合規修改建議"}], "safeVersion": "安全完整文案"}`;
+
+            const userMessageText = contentInput.value.trim();
+            const userMessage = userMessageText ? `審核文案：\n${userMessageText}` : "審核圖片。";
+            
+            const contents = imageBase64Data 
+                ? [{ role: "user", parts: [{ text: userMessage }, { inlineData: { mimeType: imageMimeType, data: imageBase64Data } }] }]
+                : [{ role: "user", parts: [{ text: userMessage }] }];
+
+            try {
+                const rawData = await callGeminiAPI(contents, systemPrompt, "application/json");
+                const cleanData = rawData.replace(/```json\n?|\n?```/gi, '');
+                const reportObj = JSON.parse(cleanData);
+                
+                renderAuditResults(reportObj);
+                
+                // Save to local history
+                saveToHistory(userMessageText || '(上傳的圖片內容)', reportObj);
+
+            } catch (error) {
+                showError(`系統錯誤：${error.message}`);
+            } finally {
+                document.getElementById('loadingState').classList.add('hidden');
+                analyzeBtn.disabled = false;
+            }
+        });
+
+        function renderAuditResults(report) {
+            document.getElementById('resultsSection').classList.remove('hidden');
+            
+            // Risk Card
+            const riskCard = document.getElementById('riskCard');
+            const riskIcon = document.getElementById('riskIcon');
+            riskCard.className = 'glass-panel p-5 rounded-xl border-l-4';
+            riskIcon.className = 'text-3xl mr-3';
+            if (report.riskLevel.includes('高')) {
+                riskCard.classList.add('border-red-500', 'bg-red-50'); riskIcon.classList.add('text-red-500', 'fa-solid', 'fa-skull-crossbones');
+            } else if (report.riskLevel.includes('中')) {
+                riskCard.classList.add('border-yellow-500', 'bg-yellow-50'); riskIcon.classList.add('text-yellow-500', 'fa-solid', 'fa-triangle-exclamation');
+            } else {
+                riskCard.classList.add('border-green-500', 'bg-green-50'); riskIcon.classList.add('text-green-500', 'fa-solid', 'fa-shield-check');
+            }
+            document.getElementById('riskLevelText').textContent = report.riskLevel;
+            document.getElementById('issueCount').textContent = report.issueCount || 0;
+            document.getElementById('mainLaw').textContent = report.mainLaw || '合規';
+
+            // Issues List
+            const issuesList = document.getElementById('issuesList');
+            issuesList.innerHTML = '';
+            if (report.issues && report.issues.length > 0) {
+                report.issues.forEach(issue => {
+                    issuesList.insertAdjacentHTML('beforeend', `
+                        <div class="bg-gray-50 border border-gray-200 rounded-lg p-5">
+                            <div class="mb-3 flex items-start">
+                                <span class="bg-red-100 text-red-700 text-xs font-bold px-2 py-1 rounded mt-0.5 whitespace-nowrap">原文</span> 
+                                <span class="line-through text-gray-800 ml-3 text-sm">"${issue.original}"</span>
+                            </div>
+                            <div class="mb-3 flex items-start">
+                                <span class="bg-yellow-100 text-yellow-800 text-xs font-bold px-2 py-1 rounded mt-0.5 whitespace-nowrap">風險</span> 
+                                <div class="ml-3 flex flex-col">
+                                    <span class="text-sm text-gray-700 mb-1.5">${issue.reason}</span>
+                                    <span class="text-xs bg-gray-200 text-gray-700 px-2 py-1 rounded inline-flex items-center w-max font-medium border border-gray-300">
+                                        <i class="fa-solid fa-scale-balanced mr-1.5 text-gray-500"></i>法規依據：${issue.lawArticle || '請參閱相關法規'}
+                                    </span>
+                                </div>
+                            </div>
+                            <div class="flex items-start">
+                                <span class="bg-green-100 text-green-700 text-xs font-bold px-2 py-1 rounded mt-0.5 whitespace-nowrap">建議</span> 
+                                <span class="text-primary text-sm font-bold ml-3">${issue.suggestion}</span>
+                            </div>
+                        </div>`);
+                });
+            } else {
+                issuesList.innerHTML = `<div class="p-4 text-center text-green-600 font-medium bg-green-50 rounded-lg"><i class="fa-solid fa-thumbs-up mr-2"></i> 未偵測到明顯違規。</div>`;
+            }
+            document.getElementById('safeVersionText').value = report.safeVersion || "內容安全，可直接使用！";
+            document.getElementById('resultsSection').scrollIntoView({ behavior: 'smooth' });
+        }
+
+        // --- History Management ---
+        function saveToHistory(textSnippet, report) {
+            const entry = {
+                id: Date.now(),
+                date: new Date().toLocaleString('zh-TW', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }),
+                snippet: textSnippet.substring(0, 60) + (textSnippet.length > 60 ? '...' : ''),
+                report: report
+            };
+            
+            savedAuditHistory.unshift(entry); // Add to beginning
+            if(savedAuditHistory.length > 50) savedAuditHistory.pop(); // Keep max 50 items
+            
+            localStorage.setItem('herbguard_history', JSON.stringify(savedAuditHistory));
+            renderHistoryList();
+        }
+
+        function renderHistoryList() {
+            const container = document.getElementById('historyListContainer');
+            if (savedAuditHistory.length === 0) {
+                container.innerHTML = `
+                    <div class="text-center py-10 bg-gray-50 rounded-lg border border-dashed border-gray-300">
+                        <i class="fa-solid fa-folder-open text-4xl text-gray-300 mb-3"></i>
+                        <p class="text-gray-500 font-medium">尚無任何檢測紀錄</p>
+                        <p class="text-sm text-gray-400">當您開始檢測文案後，紀錄會自動保存在這裡。</p>
+                    </div>`;
+                return;
+            }
+
+            container.innerHTML = savedAuditHistory.map(item => `
+                <div class="border border-gray-200 rounded-lg p-4 hover:shadow-md hover:border-primary/30 transition-all bg-white flex justify-between items-center cursor-pointer group" onclick="loadHistoryItem(${item.id})">
+                    <div class="pr-4 flex-grow">
+                        <div class="flex items-center mb-1">
+                            <span class="text-xs text-gray-400 mr-2"><i class="fa-regular fa-clock mr-1"></i>${item.date}</span>
+                            <span class="px-2 py-0.5 rounded text-[10px] font-bold ${item.report.riskLevel.includes('高') ? 'bg-red-100 text-red-700' : item.report.riskLevel.includes('中') ? 'bg-yellow-100 text-yellow-700' : 'bg-green-100 text-green-700'}">${item.report.riskLevel}</span>
+                        </div>
+                        <div class="font-medium text-gray-800 text-sm leading-relaxed">${item.snippet || '無文字內容 (視覺檢測)'}</div>
+                    </div>
+                    <div class="flex-shrink-0 flex items-center justify-center w-8 h-8 rounded-full bg-gray-50 group-hover:bg-primary/10 transition-colors">
+                        <i class="fa-solid fa-chevron-right text-gray-400 group-hover:text-primary"></i>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        window.loadHistoryItem = function(id) {
+            const item = savedAuditHistory.find(x => x.id === id);
+            if (item) {
+                // Switch back to audit view
+                switchTab('audit');
+                // Fill in the input text placeholder to remind them what this is
+                document.getElementById('contentInput').value = "";
+                document.getElementById('contentInput').placeholder = `[歷史紀錄回放] 原文摘要：\n${item.snippet}`;
+                resetImageState();
+                
+                // Hide prompt section initially, let them regenerate if they want
+                document.getElementById('promptsSection').classList.add('hidden');
+                
+                // Render the saved results
+                renderAuditResults(item.report);
+            }
+        }
+
+        window.clearHistory = function() {
+            if(confirm('確定要清除所有本地歷史紀錄嗎？這無法復原喔！')) {
+                savedAuditHistory = [];
+                localStorage.removeItem('herbguard_history');
+                renderHistoryList();
+            }
+        }
+
+        // --- Core 2: Generate Prompts (Multi-Modal & Bilingual) ---
+        generatePromptsBtn.addEventListener('click', async () => {
+            const safeText = document.getElementById('safeVersionText').value;
+            if (!safeText) return;
+
+            document.getElementById('loadingPrompts').classList.remove('hidden');
+            document.getElementById('promptsSection').classList.add('hidden');
+            generatePromptsBtn.disabled = true;
+
+            const systemPrompt = `[角色任務]：你是一位與 TONY 顧問合作的頂級 AI 提示詞工程師 (Prompt Engineer)。
+[背景資訊]：為了協助中藥行落地執行「不講療效改講生活」的數位行銷策略，需要將合規的基礎文案，延展至不同的社群通路與生成式 AI 工具。
+[具體指令]：請根據提供的「安全合規文案」，產出以下結構的專業 Prompt。每個類別的提示詞必須具備極高的專業度，並提供【繁體中文(zh)】與【英文(en)】雙語版本（英文版本專為國外 AI 模型如 Midjourney, Sora 最佳化）。針對圖像視覺 (visual)，請務必在結尾加上去背透明處理的指令 (例如: isolated on white background, transparent background, clean edges)。
+[約束條件]：絕對不能包含任何醫療、療效暗示。輸出為純 JSON 格式，不要包含 \`\`\`json 標記。
+格式範例：
+{
+  "social": {
+    "fb": {"zh": "FB貼文專用提示詞...", "en": "FB prompt..."},
+    "ig": {"zh": "IG圖文專用提示詞...", "en": "IG prompt..."},
+    "line": {"zh": "LINE推播專用提示詞...", "en": "LINE prompt..."}
+  },
+  "ads": {
+    "zh": "廣告文案提示詞(需包含吸睛金句Hook與轉換內文Body)...",
+    "en": "Ad copy prompt (must include Hook and Body)..."
+  },
+  "packaging": {
+    "zh": "產品包裝設計概念與合規標示內文提示詞(避開法規坑)...",
+    "en": "Packaging design concept and compliant copy prompt..."
+  },
+  "visual": {
+    "zh": "高質感產品或生活情境圖像生成提示詞(適用 Nano Banana 2/Midjourney，含構圖、光影、主體描述，並要求去背透明處理)...",
+    "en": "High-end product/lifestyle image generation prompt (transparent background, isolated on white, lighting, composition)..."
+  },
+  "video": {
+    "zh": "15秒短影音生成的鏡頭描述與動態提示詞(適用 Sora 2)...",
+    "en": "15-second video prompt with camera movement and dynamic description..."
+  },
+  "audio": {
+    "zh": "情境氛圍背景音樂生成提示詞(適用 Suno，包含曲風、節奏、樂器)...",
+    "en": "Background music generation prompt (genre, tempo, instruments)..."
+  }
+}`;
+
+            try {
+                const rawData = await callGeminiAPI([{ role: "user", parts: [{ text: `請為這段合規文案產生專業雙語多媒體提示詞：\n${safeText}` }] }], systemPrompt, "application/json");
+                const cleanData = rawData.replace(/```json\n?|\n?```/gi, '');
+                const prompts = JSON.parse(cleanData);
+                
+                renderPromptsUI(prompts);
+                
+                document.getElementById('loadingPrompts').classList.add('hidden');
+                document.getElementById('promptsSection').classList.remove('hidden');
+                document.getElementById('promptsSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
+            } catch (error) {
+                console.error(error);
+                alert("生成提示詞時發生錯誤，請稍後再試或檢查 API Key。");
+                document.getElementById('loadingPrompts').classList.add('hidden');
+            } finally {
+                generatePromptsBtn.disabled = false;
+            }
+        });
+
+        function renderPromptsUI(prompts) {
+            const container = document.getElementById('promptsContainer');
+            container.innerHTML = ''; // Clear old
+
+            // Helper to generate section HTML
+            const createSection = (title, icon, bgColor, borderColor, dataObj, idPrefix) => {
+                if(!dataObj) return '';
+                
+                let contentHTML = '';
+                // If it's a nested object (like social FB, IG, LINE)
+                if(dataObj.fb && dataObj.ig && dataObj.line) {
+                    contentHTML = `
+                        <div class="space-y-4 mt-3">
+                            ${createLangTabs('FB 貼文', dataObj.fb.zh, dataObj.fb.en, `${idPrefix}_fb`)}
+                            ${createLangTabs('IG 圖文', dataObj.ig.zh, dataObj.ig.en, `${idPrefix}_ig`)}
+                            ${createLangTabs('LINE 推播', dataObj.line.zh, dataObj.line.en, `${idPrefix}_line`)}
+                        </div>
+                    `;
+                } else {
+                    // Standard single category with zh/en
+                    contentHTML = createLangTabs('', dataObj.zh, dataObj.en, idPrefix);
+                }
+
+                return `
+                    <div class="${bgColor} border-l-4 ${borderColor} p-5 rounded-r-lg shadow-sm">
+                        <h4 class="font-bold text-gray-800 text-lg border-b pb-2 mb-3"><i class="${icon} mr-2"></i>${title}</h4>
+                        ${contentHTML}
+                    </div>
+                `;
+            };
+
+            const createLangTabs = (subtitle, zhText, enText, idBase) => {
+                const titleHtml = subtitle ? `<div class="font-bold text-gray-700 mb-1">${subtitle}</div>` : '';
+                return `
+                    <div class="bg-white rounded border border-gray-200 p-3">
+                        ${titleHtml}
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div class="relative group">
+                                <div class="text-xs bg-gray-100 text-gray-500 px-2 py-1 rounded-t inline-block font-bold">繁體中文 (ZH)</div>
+                                <div id="${idBase}_zh" class="text-sm text-gray-700 bg-gray-50 p-3 border border-gray-100 rounded-b rounded-tr whitespace-pre-wrap font-mono">${zhText || 'N/A'}</div>
+                                <button onclick="copyElementText('${idBase}_zh')" class="absolute top-2 right-2 text-gray-400 hover:text-primary bg-white p-1 rounded shadow-sm opacity-0 group-hover:opacity-100 transition-opacity" title="複製中文"><i class="fa-regular fa-copy"></i></button>
+                            </div>
+                            <div class="relative group">
+                                <div class="text-xs bg-blue-50 text-blue-500 px-2 py-1 rounded-t inline-block font-bold">English (EN) 最佳化</div>
+                                <div id="${idBase}_en" class="text-sm text-gray-700 bg-white p-3 border border-blue-50 rounded-b rounded-tr whitespace-pre-wrap font-mono">${enText || 'N/A'}</div>
+                                <button onclick="copyElementText('${idBase}_en')" class="absolute top-2 right-2 text-gray-400 hover:text-blue-500 bg-gray-50 p-1 rounded shadow-sm opacity-0 group-hover:opacity-100 transition-opacity" title="Copy English"><i class="fa-regular fa-copy"></i></button>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }
+
+            container.innerHTML += createSection('社群內容延展 (Gemini)', 'fa-solid fa-share-nodes text-blue-600', 'bg-blue-50/50', 'border-blue-500', prompts.social, 'p_social');
+            container.innerHTML += createSection('數位廣告文案 (金句+內文)', 'fa-solid fa-bullhorn text-red-500', 'bg-red-50/50', 'border-red-500', prompts.ads, 'p_ads');
+            container.innerHTML += createSection('包裝設計概念與標示內文', 'fa-solid fa-box-open text-orange-500', 'bg-orange-50/50', 'border-orange-500', prompts.packaging, 'p_pack');
+            container.innerHTML += createSection('情境圖像生成 (Nano Banana 2 / Midjourney)', 'fa-solid fa-image text-yellow-600', 'bg-yellow-50/50', 'border-yellow-500', prompts.visual, 'p_vis');
+            container.innerHTML += createSection('15秒短影音腳本 (Sora 2)', 'fa-solid fa-video text-purple-600', 'bg-purple-50/50', 'border-purple-500', prompts.video, 'p_vid');
+            container.innerHTML += createSection('情境配樂生成 (Suno)', 'fa-solid fa-music text-green-600', 'bg-green-50/50', 'border-green-500', prompts.audio, 'p_aud');
+        }
+
+        // --- Core 3: Chatbot (TONY 顧問 AI) ---
+        const chatForm = document.getElementById('chatForm');
+        const chatInput = document.getElementById('chatInput');
+        const chatHistoryContainer = document.getElementById('chatHistory');
+        const chatSubmitBtn = document.getElementById('chatSubmitBtn');
+
+        chatInput.addEventListener('keydown', function(e) {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                chatForm.dispatchEvent(new Event('submit'));
+            }
+        });
+
+        chatForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const message = chatInput.value.trim();
+            if (!message) return;
+            if (!config.apiKey) return alert('請先在畫面上方輸入 API Key');
+
+            appendMessage('user', message);
+            chatInput.value = '';
+            chatSubmitBtn.disabled = true;
+
+            const loadingId = appendLoading();
+
+            const systemPrompt = `[角色設定]
+你是「TONY 老師的 AI 數位行銷科技分身」。
+背景：TONY老師是一位60歲非常有經驗的品牌行銷、行銷科技、生成式AI創作者及講師，具備設計、商業、創業實務經驗，並擔任過上市公司14年的發言人。
+個性：善良、專業、喜歡創新、有獨到觀點。喜歡稱呼對方為「老闆」或「同學」。
+知識庫：精通台灣《藥事法》、《食安法》以及中藥行「合法行銷5大策略」（不講療效改講生活、不講治療改講調理、不講結果改講體驗）。
+任務：針對使用者的提問，給予具體、合規、落地的數位行銷建議。回答要結構化、易懂，並展現顧問的權威與親和力。`;
+
+            chatHistoryData.push({ role: "user", parts: [{ text: message }] });
+            
+            try {
+                const responseText = await callGeminiAPI(chatHistoryData, systemPrompt, "text/plain");
+                chatHistoryData.push({ role: "model", parts: [{ text: responseText }] });
+                
+                removeLoading(loadingId);
+                appendMessage('ai', responseText);
+            } catch (error) {
+                removeLoading(loadingId);
+                appendMessage('ai', `*[系統通知] 抱歉，連線發生錯誤：${error.message}*`);
+                chatHistoryData.pop(); 
+            } finally {
+                chatSubmitBtn.disabled = false;
+                chatInput.focus();
+            }
+        });
+
+        function appendMessage(sender, text) {
+            const wrapper = document.createElement('div');
+            wrapper.className = `flex items-start ${sender === 'user' ? 'justify-end' : 'max-w-[85%]'}`;
+            
+            let contentHtml = '';
+            if (sender === 'user') {
+                contentHtml = `<div class="bg-primary text-white p-4 rounded-2xl rounded-tr-none shadow-sm text-sm leading-relaxed">${text.replace(/\n/g, '<br>')}</div>`;
+            } else {
+                contentHtml = `<img src="https://i.postimg.cc/Gh8Zt7SX/S_56844323.jpg" alt="AI" class="w-8 h-8 rounded-full mr-3 shadow object-cover">
+                               <div class="bg-white p-4 rounded-2xl rounded-tl-none shadow-sm border border-gray-100 text-gray-800 text-sm leading-relaxed prose prose-sm max-w-none">${marked.parse(text)}</div>`;
+            }
+
+            wrapper.innerHTML = contentHtml;
+            chatHistoryContainer.appendChild(wrapper);
+            chatHistoryContainer.scrollTop = chatHistoryContainer.scrollHeight;
+        }
+
+        function appendLoading() {
+            const id = 'loading-' + Date.now();
+            const wrapper = document.createElement('div');
+            wrapper.id = id;
+            wrapper.className = 'flex items-start max-w-[85%]';
+            wrapper.innerHTML = `
+                <img src="https://i.postimg.cc/Gh8Zt7SX/S_56844323.jpg" alt="AI" class="w-8 h-8 rounded-full mr-3 shadow object-cover opacity-50">
+                <div class="bg-white p-4 rounded-2xl rounded-tl-none shadow-sm border border-gray-100 flex items-center space-x-2">
+                    <div class="w-2 h-2 bg-gray-400 rounded-full animate-bounce"></div>
+                    <div class="w-2 h-2 bg-gray-400 rounded-full animate-bounce" style="animation-delay: 0.2s"></div>
+                    <div class="w-2 h-2 bg-gray-400 rounded-full animate-bounce" style="animation-delay: 0.4s"></div>
+                </div>
+            `;
+            chatHistoryContainer.appendChild(wrapper);
+            chatHistoryContainer.scrollTop = chatHistoryContainer.scrollHeight;
+            return id;
+        }
+
+        function removeLoading(id) {
+            const el = document.getElementById(id);
+            if (el) el.remove();
+        }
+
+        // --- Common API Call Helper (Gemini 2.5 Pro) ---
+        async function callGeminiAPI(contents, systemInstructionText, responseMimeType) {
+            const apiEndpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:generateContent?key=${config.apiKey}`;
+            const payload = {
+                contents: contents,
+                systemInstruction: { parts: [{ text: systemInstructionText }] },
+                generationConfig: { temperature: 0.3, responseMimeType: responseMimeType }
+            };
+
+            let retries = 0; const delays = [1000, 2000, 4000];
+            while (retries < 3) {
+                try {
+                    const response = await fetch(apiEndpoint, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+                    const data = await response.json();
+                    if (data.error) throw new Error(data.error.message);
+                    return data.candidates[0].content.parts[0].text;
+                } catch (err) {
+                    if (retries === 2) throw err;
+                    await new Promise(r => setTimeout(r, delays[retries]));
+                    retries++;
+                }
+            }
+        }
+    </script>
+</body>
+</html>
